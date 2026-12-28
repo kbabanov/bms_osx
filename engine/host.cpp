@@ -3611,7 +3611,12 @@ void _Host_RunFrame (float time)
 				// NOTE:  Do we want do this at start or end of this loop?
 				++host_tickcount;
 				++host_currentframetick;
+#ifdef __wasi__
+				// the local server resumes at the saved tick while host_tickcount keeps counting process ticks.
+				g_ClientGlobalVariables.tickcount = g_ServerGlobalVariables.tickcount + tick;
+#else
 				g_ClientGlobalVariables.tickcount = host_tickcount;
+#endif
 				bool bFinalTick = tick==(serverticks-1) ? true : false;
 				_Host_RunFrame_Input( prevremainder, bFinalTick );
 				prevremainder = 0;
