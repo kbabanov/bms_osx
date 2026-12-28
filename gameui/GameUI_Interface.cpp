@@ -951,9 +951,6 @@ void CGameUI::OnDisconnectFromServer( uint8 eSteamLoginFailure )
 #endif
 void CGameUI::OnLevelLoadingStarted( const char *levelName, bool bLocalServer, bool bShowProgressDialog )
 {
-#ifdef __wasi__
-    bms_host_event(BMS_LEVEL_START, 0);
-#endif
 	g_VModuleLoader.PostMessageToAllModules( new KeyValues( "LoadingStarted" ) );
 
 	// notify
@@ -963,6 +960,10 @@ void CGameUI::OnLevelLoadingStarted( const char *levelName, bool bLocalServer, b
 	{
 		StartProgressBar();
 	}
+#ifdef __wasi__
+    // a second loading notification can reuse the dialog opened by the first one.
+    bms_host_event(BMS_LEVEL_START, LoadingDialog() && LoadingDialog()->IsVisible());
+#endif
 
 	// Don't play the start game sound if this happens before we get to the first frame
 	m_bPlayGameStartupSound = false;
