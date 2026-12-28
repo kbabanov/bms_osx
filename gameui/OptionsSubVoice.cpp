@@ -27,7 +27,7 @@ using namespace vgui;
 //-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
-COptionsSubVoice::COptionsSubVoice(vgui::Panel *parent, const char *name) : PropertyPage(parent, name)
+COptionsSubVoice::COptionsSubVoice(vgui::Panel *parent, const char *name) : PropertyPage(parent, name), m_pVoiceTweak(nullptr), m_bVoiceOn(false)
 {
 #if !defined( NO_VOICE ) //#ifndef _XBOX
 	m_pVoiceTweak = engine->GetVoiceTweakAPI();
@@ -53,7 +53,6 @@ COptionsSubVoice::COptionsSubVoice(vgui::Panel *parent, const char *name) : Prop
 
 	LoadControlSettings("Resource\\OptionsSubVoice.res");
 
-    m_bVoiceOn = false;
     m_pMicMeter2->SetVisible(false);
     // no voice tweak - then disable all buttons
     if (!m_pVoiceTweak)

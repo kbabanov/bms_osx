@@ -151,23 +151,31 @@ void COptionsSubAudio::OnResetData()
 		m_pCloseCaptionCombo->ActivateItem(0);
 	}
 
-	ConVarRef cc_lang("cc_lang");
-	if ( V_stricmp( cc_lang.GetString(), "" ) )
-	{
-		ELanguage eLang = GetBMSLanguageForVGUILocalizationName( cc_lang.GetString() );
-		int iItem = 0;
-		for ( const ELanguage &eCloseCaptionLanguage : s_CloseCaptionLanguages )
-		{
-			if ( eCloseCaptionLanguage == eLang )
-				break;
-			iItem++;
-		}
-		m_pCloseCaptionLanguageCombo->ActivateItem( iItem );
-	}
-	else
-	{
-		m_pCloseCaptionLanguageCombo->ActivateItem( GetBMSLanguageForVGUILocalizationName( steamapicontext->SteamUtils()->GetSteamUILanguage() ) );
-	}
+    char szCurrentLanguage[50] = {};
+    engine->GetUILanguage(szCurrentLanguage, sizeof(szCurrentLanguage));
+
+    ConVarRef   cc_lang("cc_lang");
+    const char* captionLanguage = cc_lang.GetString();
+    if(!captionLanguage || !*captionLanguage) {
+        captionLanguage = szCurrentLanguage;
+#if !defined(NO_STEAM)
+        auto*       utils    = steamapicontext ? steamapicontext->SteamUtils() : nullptr;
+        const char* language = utils ? utils->GetSteamUILanguage() : nullptr;
+        if(language && *language) {
+            captionLanguage = language;
+        }
+#endif
+    }
+
+    const ELanguage language     = GetBMSLanguageForVGUILocalizationName(captionLanguage);
+    int             captionIndex = 0;
+    for(int i = 0; i < ARRAYSIZE(s_CloseCaptionLanguages); ++i) {
+        if(s_CloseCaptionLanguages[i] == language) {
+            captionIndex = i;
+            break;
+        }
+    }
+    m_pCloseCaptionLanguageCombo->ActivateItem(captionIndex);
 
 	// speakers
 	ConVarRef snd_surround_speakers("Snd_Surround_Speakers");
@@ -218,22 +226,15 @@ void COptionsSubAudio::OnResetData()
    //
    // Audio Languages
    //
-   char szCurrentLanguage[50];
-   char szAvailableLanguages[512];
-   szCurrentLanguage[0] = 0;
-   szAvailableLanguages[0] = 0;
-
-   // Fallback to current engine language
-   engine->GetUILanguage( szCurrentLanguage, sizeof( szCurrentLanguage ));
+    char szAvailableLanguages[512] = {};
 
    // In a Steam environment we get the current language 
 #if !defined( NO_STEAM )
    // When Steam isn't running we can't get the language info... 
-   if ( steamapicontext->SteamApps() )
-   {
-      Q_strncpy( szCurrentLanguage, steamapicontext->SteamApps()->GetCurrentGameLanguage(), sizeof(szCurrentLanguage) );
-	  Q_strncpy( szAvailableLanguages, steamapicontext->SteamApps()->GetAvailableGameLanguages(), sizeof(szAvailableLanguages) );
-   }
+    if(auto* apps = steamapicontext ? steamapicontext->SteamApps() : nullptr) {
+        Q_strncpy(szCurrentLanguage,    apps->GetCurrentGameLanguage(),    sizeof(szCurrentLanguage));
+        Q_strncpy(szAvailableLanguages, apps->GetAvailableGameLanguages(), sizeof(szAvailableLanguages));
+    }
 #endif
 
    // Get the spoken language and store it for comparison purposes
@@ -308,21 +309,18 @@ void COptionsSubAudio::OnApplyChanges()
 		break;
 	}
 
-	const char *pszCloseCaptionLanguage = GetLanguageShortName( s_CloseCaptionLanguages[ m_pCloseCaptionLanguageCombo->GetActiveItem() ] );
-	ConVarRef( "cc_lang" ).SetValue( pszCloseCaptionLanguage );
-	if ( !V_stricmp( pszCloseCaptionLanguage, "arabic" ) || !V_stricmp( pszCloseCaptionLanguage, "aramaic" ) ||
-		 !V_stricmp( pszCloseCaptionLanguage, "azeri" ) || !V_stricmp( pszCloseCaptionLanguage, "dhivehi" ) ||
-		 !V_stricmp( pszCloseCaptionLanguage, "maldivian" ) || !V_stricmp( pszCloseCaptionLanguage, "hebrew" ) ||
-		 !V_stricmp( pszCloseCaptionLanguage, "kurdish" ) || !V_stricmp( pszCloseCaptionLanguage, "sorani" ) ||
-		 !V_stricmp( pszCloseCaptionLanguage, "persian" ) || !V_stricmp( pszCloseCaptionLanguage, "farsi" ) ||
-		 !V_stricmp( pszCloseCaptionLanguage, "urdu" ) )
-	{
-		ConVarRef( "cc_rightaligned" ).SetValue( 1 );
-	}
-	else
-	{
-		ConVarRef( "cc_rightaligned" ).SetValue( 0 );
-	}
+    const int captionIndex = m_pCloseCaptionLanguageCombo->GetActiveItem();
+    if(captionIndex >= 0 && captionIndex < ARRAYSIZE(s_CloseCaptionLanguages)) {
+        const char* language = GetLanguageShortName(s_CloseCaptionLanguages[captionIndex]);
+        ConVarRef("cc_lang").SetValue(language);
+        const bool rightAligned = !V_stricmp(language, "arabic")    || !V_stricmp(language, "aramaic") ||
+                                  !V_stricmp(language, "azeri")     || !V_stricmp(language, "dhivehi") ||
+                                  !V_stricmp(language, "maldivian") || !V_stricmp(language, "hebrew") ||
+                                  !V_stricmp(language, "kurdish")   || !V_stricmp(language, "sorani") ||
+                                  !V_stricmp(language, "persian")   || !V_stricmp(language, "farsi") ||
+                                  !V_stricmp(language, "urdu");
+        ConVarRef("cc_rightaligned").SetValue(rightAligned ? 1 : 0);
+    }
 
 	// Stuff the close caption change to the console so that it can be
 	//  sent to the server (FCVAR_USERINFO) so that you don't have to restart
