@@ -743,6 +743,9 @@ private:
 	void					SaveShaderCache( char *cacheName );	// query GLM pair cache for all active shader pairs and write them to disk in named file
 #if ( defined( OSX ) || defined( __wasi__ ) ) && defined( DX_TO_GL_ABSTRACTION ) && !defined( DYNAMIC_SHADER_COMPILE )
 	HardwareShader_t		GetOrCreateDynamicShader( ShaderLookup_t &lookup, int nDynamicIndex, bool bVertexShader );
+#ifdef __wasi__
+    bool                    LinkPreloadPair(ShaderLookup_t& vs, ShaderLookup_t& ps, int vertex, int pixel);
+#endif
 #endif
 #if defined( OSX ) && defined( DX_TO_GL_ABSTRACTION )
 	KeyValues				*ReadShaderCache( const char *pCacheName, bool bBaseCache, bool bForSave = false );
@@ -2622,6 +2625,33 @@ void CShaderManager::QueuedLoaderCallback( void *pContext, void *pContext2, cons
 	}
 }
 
+#if defined(__wasi__) && defined(DX_TO_GL_ABSTRACTION) && !defined(DYNAMIC_SHADER_COMPILE)
+namespace {
+    constexpr struct {
+        const char* vertex;
+        const char* pixel;
+        int         staticVertex;
+        int         staticPixel;
+        int         dynamicVertex;
+        int         dynamicPixel;
+    } preloadPairs[] = {
+#include "preload.inc"
+    };
+}
+
+bool CShaderManager::LinkPreloadPair(ShaderLookup_t& vs, ShaderLookup_t& ps, int vertex, int pixel) {
+    if((vs.m_Flags | ps.m_Flags) & SHADER_FAILED_LOAD) {
+        return false;
+    }
+    if(!vs.m_ShaderStaticCombos.m_pHardwareShaders || !ps.m_ShaderStaticCombos.m_pHardwareShaders || vertex < 0 || vertex >= vs.m_ShaderStaticCombos.m_nCount || pixel < 0 || pixel >= ps.m_ShaderStaticCombos.m_nCount) {
+        return false;
+    }
+    const auto v = GetOrCreateDynamicShader(vs, vertex, true);
+    const auto p = GetOrCreateDynamicShader(ps, pixel, false);
+    return v != INVALID_HARDWARE_SHADER && p != INVALID_HARDWARE_SHADER && Dx9Device()->LinkShaderPair((IDirect3DVertexShader9*)v, (IDirect3DPixelShader9*)p) == S_OK;
+}
+#endif
+
 //-----------------------------------------------------------------------------
 // Loads all shaders
 //-----------------------------------------------------------------------------
@@ -2849,6 +2879,28 @@ bool CShaderManager::LoadAndCreateShaders( ShaderLookup_t &lookup, bool bVertexS
 	{
 		lookup.m_Flags |= SHADER_FAILED_LOAD;
 	}
+
+#if defined(__wasi__) && defined(DX_TO_GL_ABSTRACTION) && !defined(DYNAMIC_SHADER_COMPILE)
+    // the host's driver cache cannot restore the guest's ToGL state. On warm
+    // starts, link a recorded pair as soon as both static sets are in memory.
+    if(bOK && !getenv("BMS_PRELOAD_SHADERS")) {
+        const auto* name  = m_ShaderSymbolTable.String(lookup.m_Name);
+        auto&       other = bVertexShader ? m_PixelShaderDict : m_VertexShaderDict;
+        for(const auto& pair : preloadPairs) {
+            const int index = bVertexShader ? pair.staticVertex : pair.staticPixel;
+            if(index != lookup.m_nStaticIndex || V_stricmp(name, bVertexShader ? pair.vertex : pair.pixel)) {
+                continue;
+            }
+            ShaderLookup_t key;
+            key.m_Name         = m_ShaderSymbolTable.Find(bVertexShader ? pair.pixel : pair.vertex);
+            key.m_nStaticIndex = bVertexShader ? pair.staticPixel : pair.staticVertex;
+            const auto match = other.Find(key);
+            if(match != other.InvalidIndex()) {
+                LinkPreloadPair(bVertexShader ? lookup : other[match], bVertexShader ? other[match] : lookup, pair.dynamicVertex, pair.dynamicPixel);
+            }
+        }
+    }
+#endif
 
 	return bOK;
 }
@@ -4470,37 +4522,19 @@ void	CShaderManager::DoStartupShaderPreloading()
         return;
     }
     prepared = true;
-    static constexpr struct {
-        const char* vertex;
-        const char* pixel;
-        int         staticVertex;
-        int         staticPixel;
-        int         dynamicVertex;
-        int         dynamicPixel;
-    } pairs[] = {
-#include "preload.inc"
-    };
-    // a static set can have hundreds of dynamic variants. Link every recorded pair,
-    // retaining on-demand translation for combinations outside the factory list.
+
     unsigned linked = {};
-    for(unsigned i = 0; i < ARRAYSIZE(pairs); ++i) {
+    for(unsigned i = 0; i < ARRAYSIZE(preloadPairs); ++i) {
         if(i % 8 == 0) {
-            bms_host_event(BMS_SHADERS, i * 100 / ARRAYSIZE(pairs));
+            bms_host_event(BMS_SHADERS, i * 100 / ARRAYSIZE(preloadPairs));
         }
-        const auto& pair   = pairs[i];
+        const auto& pair   = preloadPairs[i];
         const auto  vertex = CreateVertexShader(pair.vertex, pair.staticVertex, nullptr);
         const auto  pixel  = CreatePixelShader(pair.pixel, pair.staticPixel, nullptr);
         if(vertex == INVALID_SHADER || pixel == INVALID_SHADER) {
             continue;
         }
-        auto& vs = m_VertexShaderDict[vertex];
-        auto& ps = m_PixelShaderDict[pixel];
-        if(!vs.m_ShaderStaticCombos.m_pHardwareShaders || !ps.m_ShaderStaticCombos.m_pHardwareShaders || pair.dynamicVertex >= vs.m_ShaderStaticCombos.m_nCount || pair.dynamicPixel >= ps.m_ShaderStaticCombos.m_nCount) {
-            continue;
-        }
-        const auto v = GetOrCreateDynamicShader(vs, pair.dynamicVertex, true);
-        const auto p = GetOrCreateDynamicShader(ps, pair.dynamicPixel, false);
-        if(v != INVALID_HARDWARE_SHADER && p != INVALID_HARDWARE_SHADER && Dx9Device()->LinkShaderPair((IDirect3DVertexShader9*)v, (IDirect3DPixelShader9*)p) == S_OK) {
+        if(LinkPreloadPair(m_VertexShaderDict[vertex], m_PixelShaderDict[pixel], pair.dynamicVertex, pair.dynamicPixel)) {
             ++linked;
         }
     }
