@@ -142,6 +142,7 @@ gbprop_vs30_togl gbprop_ps30_togl 0 384 17 1
 gbprop_vs30_togl gbprop_ps30_togl 0 420 17 1
 gbprop_vs30_togl gbprop_ps30_togl 0 432 3 0
 gbprop_vs30_togl gbprop_ps30_togl 0 432 17 1
+gbprop_vs30_togl gbprop_ps30_togl 0 576 1 0
 gbprop_vs30_togl gbprop_ps30_togl 0 576 17 1
 gbprop_vs30_togl gbprop_ps30_togl 0 1920 3 0
 gbprop_vs30_togl gbprop_ps30_togl 0 1932 3 0
