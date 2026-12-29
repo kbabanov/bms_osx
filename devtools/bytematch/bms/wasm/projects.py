@@ -70,12 +70,12 @@ def shader_rows(filename):
             yield fields
 
 
-# the host warms programs in reverse order. Keep the factory list and introductions
-# last so the driver can retain them even on cards with a small resident set.
+# the host warms programs in reverse order. Give observed campaign pairs priority
+# over factory entries even when the two lists describe the same combination.
 factory  = [pair for pair, _ in read_cache(here.parent / "macos/build/glbaseshaders_osx.cfg", ROOT)]
 seen     = set()
 tables   = []
-for rows in (factory + list(shader_rows("shaders.txt")), shader_rows("variants.txt")):
+for rows in (shader_rows("shaders.txt"), factory, shader_rows("variants.txt")):
     groups = {}
     for row in rows:
         if len(row) < 6 or len(row) % 2 or not all(re.fullmatch(r"[a-zA-Z0-9_]+", name) for name in row[:2]) or not all(n.isdecimal() and int(n) <= (0x7fffffff if i < 2 else 0xffff) for i, n in enumerate(row[2:])):
