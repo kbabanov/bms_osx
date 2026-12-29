@@ -2627,16 +2627,21 @@ void CShaderManager::QueuedLoaderCallback( void *pContext, void *pContext2, cons
 
 #if defined(__wasi__) && defined(DX_TO_GL_ABSTRACTION) && !defined(DYNAMIC_SHADER_COMPILE)
 namespace {
-    constexpr struct {
-        const char* vertex;
-        const char* pixel;
-        int         staticVertex;
-        int         staticPixel;
-        int         dynamicVertex;
-        int         dynamicPixel;
-    } preloadPairs[] = {
-#include "preload.inc"
+    struct PreloadGroup {
+        const char* vertex       = {};
+        const char* pixel        = {};
+        int         staticVertex = {};
+        int         staticPixel  = {};
+        uint16_t    first        = {};
+        uint16_t    end          = {};
     };
+
+    struct PreloadVariant {
+        uint16_t vertex = {};
+        uint16_t pixel  = {};
+    };
+
+#include "preload.inc"
 }
 
 bool CShaderManager::LinkPreloadPair(ShaderLookup_t& vs, ShaderLookup_t& ps, int vertex, int pixel) {
@@ -2886,17 +2891,20 @@ bool CShaderManager::LoadAndCreateShaders( ShaderLookup_t &lookup, bool bVertexS
     if(bOK && !getenv("BMS_PRELOAD_SHADERS")) {
         const auto* name  = m_ShaderSymbolTable.String(lookup.m_Name);
         auto&       other = bVertexShader ? m_PixelShaderDict : m_VertexShaderDict;
-        for(const auto& pair : preloadPairs) {
-            const int index = bVertexShader ? pair.staticVertex : pair.staticPixel;
-            if(index != lookup.m_nStaticIndex || V_stricmp(name, bVertexShader ? pair.vertex : pair.pixel)) {
+        for(const auto& group : preloadGroups) {
+            const int index = bVertexShader ? group.staticVertex : group.staticPixel;
+            if(index != lookup.m_nStaticIndex || V_stricmp(name, bVertexShader ? group.vertex : group.pixel)) {
                 continue;
             }
             ShaderLookup_t key;
-            key.m_Name         = m_ShaderSymbolTable.Find(bVertexShader ? pair.pixel : pair.vertex);
-            key.m_nStaticIndex = bVertexShader ? pair.staticPixel : pair.staticVertex;
+            key.m_Name         = m_ShaderSymbolTable.Find(bVertexShader ? group.pixel : group.vertex);
+            key.m_nStaticIndex = bVertexShader ? group.staticPixel : group.staticVertex;
             const auto match = other.Find(key);
             if(match != other.InvalidIndex()) {
-                LinkPreloadPair(bVertexShader ? lookup : other[match], bVertexShader ? other[match] : lookup, pair.dynamicVertex, pair.dynamicPixel);
+                for(unsigned i = group.first; i < group.end; ++i) {
+                    const auto& variant = preloadVariants[i];
+                    LinkPreloadPair(bVertexShader ? lookup : other[match], bVertexShader ? other[match] : lookup, variant.vertex, variant.pixel);
+                }
             }
         }
     }
@@ -4523,19 +4531,19 @@ void	CShaderManager::DoStartupShaderPreloading()
     }
     prepared = true;
 
-    unsigned linked = {};
-    for(unsigned i = 0; i < ARRAYSIZE(preloadPairs); ++i) {
-        if(i % 8 == 0) {
-            bms_host_event(BMS_SHADERS, i * 100 / ARRAYSIZE(preloadPairs));
-        }
-        const auto& pair   = preloadPairs[i];
-        const auto  vertex = CreateVertexShader(pair.vertex, pair.staticVertex, nullptr);
-        const auto  pixel  = CreatePixelShader(pair.pixel, pair.staticPixel, nullptr);
-        if(vertex == INVALID_SHADER || pixel == INVALID_SHADER) {
-            continue;
-        }
-        if(LinkPreloadPair(m_VertexShaderDict[vertex], m_PixelShaderDict[pixel], pair.dynamicVertex, pair.dynamicPixel)) {
-            ++linked;
+    constexpr unsigned batchSize = 8;
+    unsigned           linked    = {};
+    for(const auto& group : preloadGroups) {
+        const auto vertex = CreateVertexShader(group.vertex, group.staticVertex, nullptr);
+        const auto pixel  = CreatePixelShader(group.pixel, group.staticPixel, nullptr);
+        for(unsigned i = group.first; i < group.end; ++i) {
+            if(i % batchSize == 0) {
+                bms_host_event(BMS_SHADERS, i * 100 / ARRAYSIZE(preloadVariants));
+            }
+            const auto& variant = preloadVariants[i];
+            if(vertex != INVALID_SHADER && pixel != INVALID_SHADER && LinkPreloadPair(m_VertexShaderDict[vertex], m_PixelShaderDict[pixel], variant.vertex, variant.pixel)) {
+                ++linked;
+            }
         }
     }
     if(linked) {

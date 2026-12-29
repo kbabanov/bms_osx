@@ -52,7 +52,11 @@ The launcher defaults to 1920×1080. The optional `BMS_HEIGHT` environment varia
 
 Set `BMS_AUTO_QUALITY=1` alongside a starting preset to target 60 FPS during play. The engine can reduce shadow work, reflections, distant static props and deferred lighting. It restores detail gradually when frame times improve. The selected framebuffer size stays fixed. Omit this variable for manual quality presets.
 
-Set `BMS_PRELOAD_SHADERS=1` when the local driver cache is missing or incomplete. The build extracts unique shader pair indices from the engine's factory list and [shaders.txt](shaders.txt). The additional rows cover the two introductory train rides. Each row specifies the vertex and pixel names followed by their two static and two dynamic indices. Shader bytecode stays in the game VPKs. The adapter flushes batches on `BMS_SHADERS` events and reports completion at 100. Only mark a first run complete once the last submitted batch has succeeded. Keep runtime translation available for combinations outside the lists.
+Set `BMS_PRELOAD_SHADERS=1` when the local driver cache is missing or incomplete. The build combines the factory cache, [introductory scenes](shaders.txt) and [additional variants](variants.txt). Each row specifies the vertex and pixel names, their two static indices and one or more pairs of dynamic indices. The build groups variants by static pair and removes duplicates. It submits the factory and introductory pairs last because the host retains recently warmed programs first.
+
+The additional indices come from matching pairs of stage identifiers in Steam pipeline records to bytecode in the installed game VPKs. The list includes OpenGL equivalents and available light buffer, G-buffer and shadow settings for the same materials. Only the indices and names travel with the module. Neither a Steam installation nor a vendor cache is needed to build the module or use the list. Shader bytecode stays in the game VPKs.
+
+The adapter flushes batches on `BMS_SHADERS` events and reports completion at 100. Only mark a first run complete once the last submitted batch has succeeded. Keep runtime translation available for combinations outside the lists.
 
 The renderer scales the shadow atlas and tile sizes together to fit the reported texture size limit. Blue Shift uses a separate depth image that can be smaller than the color attachment. Limit writes to the intersection of the attachment dimensions. For a first check, start the first Blue Shift chapter and let the opening credits finish.
 

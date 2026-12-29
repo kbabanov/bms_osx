@@ -61,16 +61,42 @@ for name, spec in data.items():
               f'list(APPEND bms_objects "{output}")']
     registry.append(f'BMS_MODULE({name})')
 dest = Path(sys.argv[1])
-# keep just the indices of the compatible shader pairs. The bytecode stays in the game's VPKs.
-pairs     = {}
-factory   = [pair for pair, _ in read_cache(here.parent / "macos/build/glbaseshaders_osx.cfg", ROOT)]
-campaigns = [line.split() for line in (here / "shaders.txt").read_text().splitlines() if line and not line.startswith("#")]
-for pair in factory + campaigns:
-    vs, ps, *indices = pair
-    if len(indices) != 4 or not all(re.fullmatch(r"[a-zA-Z0-9_]+", name) for name in (vs, ps)) or not all(n.isdecimal() and int(n) <= 0x7fffffff for n in indices):
-        raise ValueError(f"Invalid shader pair {pair}")
-    pairs.setdefault((vs, ps, *map(int, indices)), None)
-preload = [f'{{"{vs}", "{ps}", {v}, {p}, {dv}, {dp}}},' for vs, ps, v, p, dv, dp in pairs]
+
+
+def shader_rows(filename):
+    for line in (here / filename).read_text().splitlines():
+        fields = line.partition("#")[0].split()
+        if fields:
+            yield fields
+
+
+# the host warms programs in reverse order. Keep the factory list and introductions
+# last so the driver can retain them even on cards with a small resident set.
+factory  = [pair for pair, _ in read_cache(here.parent / "macos/build/glbaseshaders_osx.cfg", ROOT)]
+seen     = set()
+tables   = []
+for rows in (factory + list(shader_rows("shaders.txt")), shader_rows("variants.txt")):
+    groups = {}
+    for row in rows:
+        if len(row) < 6 or len(row) % 2 or not all(re.fullmatch(r"[a-zA-Z0-9_]+", name) for name in row[:2]) or not all(n.isdecimal() and int(n) <= (0x7fffffff if i < 2 else 0xffff) for i, n in enumerate(row[2:])):
+            raise ValueError(f"Invalid shader pair {row}")
+        key = (row[0], row[1], int(row[2]), int(row[3]))
+        for variant in zip(map(int, row[4::2]), map(int, row[5::2])):
+            if (key, variant) not in seen:
+                groups.setdefault(key, []).append(variant)
+                seen.add((key, variant))
+    tables.append(groups)
+
+if not 0 < len(seen) <= 0xffff:
+    raise ValueError("Invalid shader variant table size")
+sets     = []
+variants = []
+for groups in reversed(tables):
+    for (vs, ps, v, p), group in groups.items():
+        first = len(variants)
+        variants.extend(f'{{{dv}, {dp}}},' for dv, dp in group)
+        sets.append(f'{{"{vs}", "{ps}", {v}, {p}, {first}, {len(variants)}}},')
+preload = ["constexpr PreloadVariant preloadVariants[] = {", *variants, "};", "constexpr PreloadGroup preloadGroups[] = {", *sets, "};"]
 for path, entries in ((dest, lines), (dest.with_name("factories.inc"), registry), (dest.with_name("preload.inc"), preload)):
     contents = "\n".join(entries) + "\n"
     if not path.is_file() or path.read_text() != contents:
