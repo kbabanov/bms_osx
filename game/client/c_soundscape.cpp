@@ -7,6 +7,9 @@
 
 
 #include "cbase.h"
+#ifdef __wasi__
+#include "mapentities_shared.h"
+#endif
 #include <KeyValues.h>
 #include "engine/IEngineSound.h"
 #include "filesystem.h"
@@ -961,6 +964,40 @@ Vector C_SoundscapeSystem::GenerateRandomSoundPosition()
 
 void C_SoundscapeSystem::TouchSoundFiles()
 {
+#ifdef __wasi__
+    // a soundscape change can otherwise stall the frame on several cold VPK reads.
+    // only prepare ordinary WAV loops from zones referenced by this map.
+    constexpr int   maxLoops                = 32;
+    int             remaining               = maxLoops;
+    CUtlVector<int> visited;
+    char            token[MAPKEY_MAXLENGTH] = {};
+    for(const char* entity = engine->GetMapEntitiesString(); entity && remaining; entity = MapEntity_SkipToNextEntity(entity, token)) {
+        entity = MapEntity_ParseToken(entity, token);
+        if(!entity || token[0] != '{') {
+            break;
+        }
+        if(!MapEntity_ExtractValue(entity, "soundscape", token)) {
+            continue;
+        }
+        const int index = FindSoundscapeByName(token);
+        auto*     scene = SoundscapeByIndex(index);
+        if(!scene || visited.HasElement(index)) {
+            continue;
+        }
+        visited.AddToTail(index);
+        for(auto* item = scene->GetFirstSubKey(); item && remaining; item = item->GetNextKey()) {
+            if(Q_stricmp(item->GetName(), "playlooping")) {
+                continue;
+            }
+            const char* wave      = item->GetString("wave", "");
+            const char* extension = *wave && !IsSoundChar(*wave) ? V_GetFileExtension(wave) : nullptr;
+            if(extension && !Q_stricmp(extension, "wav")) {
+                enginesound->PrecacheSound(wave, true);
+                --remaining;
+            }
+        }
+    }
+#endif
 	if ( !CommandLine()->FindParm( "-makereslists" ) )
 		return;
 

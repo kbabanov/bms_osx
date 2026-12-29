@@ -31,6 +31,11 @@ public:
 	{
 		HOOK_HUD_MESSAGE( CHudIntroCredits, IntroCredits );
 		UnregisterForRenderGroup( "nopostprocess" );
+#ifdef __wasi__
+        // the campaign and language are fixed for this module. Load the fallback
+        // and translated tokens before play instead of rebuilding VGUI's index per message.
+        g_pVGuiLocalize->AddFile("resource/credits_%language%.txt", "GAME", true);
+#endif
 	}
 
 	virtual bool IsVisible()
@@ -54,7 +59,9 @@ public:
 
 	void MsgFunc_IntroCredits( bf_read &msg )
 	{
+#ifndef __wasi__
 		g_pVGuiLocalize->AddFile( "resource/credits_%language%.txt", "GAME", true );
+#endif
 
 		if ( msg.ReadByte() )
 		{
