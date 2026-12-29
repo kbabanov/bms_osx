@@ -2,10 +2,14 @@
 
 import json
 from pathlib import Path
+import re
 import sys
 
 here = Path(__file__).resolve().parent
 root = here.parents[3]
+sys.path.insert(0, str(here.parent / "macos/build"))
+from generate_shader_cache import read_cache, ROOT
+
 data = json.loads((here.parent / "macos/build/projects.json").read_text())
 skip = {"BlackMesaUI", "GameUI2", "bugreporter_filequeue", "bugreporter_public", "serverplugin_empty", "bsppack",
         "vtex_dll", "video_quicktime", "sourcevr", "dedicated", "replay", "shaderapiempty"}
@@ -57,7 +61,17 @@ for name, spec in data.items():
               f'list(APPEND bms_objects "{output}")']
     registry.append(f'BMS_MODULE({name})')
 dest = Path(sys.argv[1])
-for path, entries in ((dest, lines), (dest.with_name("factories.inc"), registry)):
+# keep just the indices of the compatible shader pairs. The bytecode stays in the game's VPKs.
+pairs     = {}
+factory   = [pair for pair, _ in read_cache(here.parent / "macos/build/glbaseshaders_osx.cfg", ROOT)]
+campaigns = [line.split() for line in (here / "shaders.txt").read_text().splitlines() if line and not line.startswith("#")]
+for pair in factory + campaigns:
+    vs, ps, *indices = pair
+    if len(indices) != 4 or not all(re.fullmatch(r"[a-zA-Z0-9_]+", name) for name in (vs, ps)) or not all(n.isdecimal() and int(n) <= 0x7fffffff for n in indices):
+        raise ValueError(f"Invalid shader pair {pair}")
+    pairs.setdefault((vs, ps, *map(int, indices)), None)
+preload = [f'{{"{vs}", "{ps}", {v}, {p}, {dv}, {dp}}},' for vs, ps, v, p, dv, dp in pairs]
+for path, entries in ((dest, lines), (dest.with_name("factories.inc"), registry), (dest.with_name("preload.inc"), preload)):
     contents = "\n".join(entries) + "\n"
     if not path.is_file() or path.read_text() != contents:
         path.write_text(contents)

@@ -4,6 +4,9 @@
 //
 //===========================================================================//
 #define DISABLE_PROTECTED_THINGS
+#ifdef __wasi__
+#include "bms_host.h"
+#endif
 #if ( defined(_WIN32) && !defined( _X360 ) )
 #elif POSIX
 #include <sys/types.h>
@@ -738,12 +741,12 @@ private:
 	// DX_TO_GL_ABSTRACTION only, no-op otherwise
 	
 	void					SaveShaderCache( char *cacheName );	// query GLM pair cache for all active shader pairs and write them to disk in named file
+#if ( defined( OSX ) || defined( __wasi__ ) ) && defined( DX_TO_GL_ABSTRACTION ) && !defined( DYNAMIC_SHADER_COMPILE )
+	HardwareShader_t		GetOrCreateDynamicShader( ShaderLookup_t &lookup, int nDynamicIndex, bool bVertexShader );
+#endif
 #if defined( OSX ) && defined( DX_TO_GL_ABSTRACTION )
 	KeyValues				*ReadShaderCache( const char *pCacheName, bool bBaseCache, bool bForSave = false );
 	void					LinkShaderCacheEntries( double flDeadline, bool background );
-#ifndef DYNAMIC_SHADER_COMPILE
-	HardwareShader_t		GetOrCreateDynamicShader( ShaderLookup_t &lookup, int nDynamicIndex, bool bVertexShader );
-#endif
 
 	// Only the render thread advances the cursors. The engine can check for work
 	// while a queued frame is still running.
@@ -3399,8 +3402,9 @@ KeyValues *CShaderManager::ReadShaderCache( const char *cacheName, bool bBaseCac
 	deleteProgramCache.Assign( NULL );
 	return pProgramCache;
 }
+#endif
 
-#ifndef DYNAMIC_SHADER_COMPILE
+#if ( defined( OSX ) || defined( __wasi__ ) ) && !defined( DYNAMIC_SHADER_COMPILE )
 HardwareShader_t CShaderManager::GetOrCreateDynamicShader( ShaderLookup_t &lookup, int nDynamicIndex, bool bVertexShader )
 {
 	auto &combos = lookup.m_ShaderStaticCombos;
@@ -3424,6 +3428,7 @@ HardwareShader_t CShaderManager::GetOrCreateDynamicShader( ShaderLookup_t &looku
 }
 #endif
 
+#ifdef OSX
 void CShaderManager::LinkShaderCacheEntries( double flDeadline, bool background )
 {
 #ifndef DYNAMIC_SHADER_COMPILE
@@ -4459,6 +4464,52 @@ void CShaderManager::EndMapLoad()
 
 void	CShaderManager::DoStartupShaderPreloading()
 {
+#if defined( __wasi__ ) && !defined( DYNAMIC_SHADER_COMPILE )
+    static bool prepared = false;
+    if(prepared || !getenv("BMS_PRELOAD_SHADERS")) {
+        return;
+    }
+    prepared = true;
+    static constexpr struct {
+        const char* vertex;
+        const char* pixel;
+        int         staticVertex;
+        int         staticPixel;
+        int         dynamicVertex;
+        int         dynamicPixel;
+    } pairs[] = {
+#include "preload.inc"
+    };
+    // a static set can have hundreds of dynamic variants. Link every recorded pair,
+    // retaining on-demand translation for combinations outside the factory list.
+    unsigned linked = {};
+    for(unsigned i = 0; i < ARRAYSIZE(pairs); ++i) {
+        if(i % 8 == 0) {
+            bms_host_event(BMS_SHADERS, i * 100 / ARRAYSIZE(pairs));
+        }
+        const auto& pair   = pairs[i];
+        const auto  vertex = CreateVertexShader(pair.vertex, pair.staticVertex, nullptr);
+        const auto  pixel  = CreatePixelShader(pair.pixel, pair.staticPixel, nullptr);
+        if(vertex == INVALID_SHADER || pixel == INVALID_SHADER) {
+            continue;
+        }
+        auto& vs = m_VertexShaderDict[vertex];
+        auto& ps = m_PixelShaderDict[pixel];
+        if(!vs.m_ShaderStaticCombos.m_pHardwareShaders || !ps.m_ShaderStaticCombos.m_pHardwareShaders || pair.dynamicVertex >= vs.m_ShaderStaticCombos.m_nCount || pair.dynamicPixel >= ps.m_ShaderStaticCombos.m_nCount) {
+            continue;
+        }
+        const auto v = GetOrCreateDynamicShader(vs, pair.dynamicVertex, true);
+        const auto p = GetOrCreateDynamicShader(ps, pair.dynamicPixel, false);
+        if(v != INVALID_HARDWARE_SHADER && p != INVALID_HARDWARE_SHADER && Dx9Device()->LinkShaderPair((IDirect3DVertexShader9*)v, (IDirect3DPixelShader9*)p) == S_OK) {
+            ++linked;
+        }
+    }
+    if(linked) {
+        bms_host_event(BMS_SHADERS, 100);
+    } else {
+        bms_host_event(BMS_BOOT, 0);
+    }
+#else
 	if (mat_autoload_glshaders.GetInt())
 	{
 #ifdef OSX
@@ -4488,6 +4539,7 @@ void	CShaderManager::DoStartupShaderPreloading()
 		double flEndTime = Plat_FloatTime();
 		Msg( "Precache: Took %d ms, Vertex %d, Pixel %d\n", ( int )( ( flEndTime - flStartTime ) * 1000.0 ), s_NumVertexShadersCreated, s_NumPixelShadersCreated );
 	}
+#endif
 }
 #endif
 

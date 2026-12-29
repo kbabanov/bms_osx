@@ -1004,7 +1004,9 @@ bool CCSMParallelSplit::Update( const SunLightViewState_t &viewState, int nOnlyC
 	}
 
 	// Black Mesa: per-cascade depth range and light radius, and the cascade view matrices.
-	float flLightRadius[3] = { cl_csm_light_radius1.GetFloat(), cl_csm_light_radius2.GetFloat(), cl_csm_light_radius3.GetFloat() };
+	// the fourth shader slot uses the last configured radius, like the static cascade.
+	const float farRadius                                        = cl_csm_light_radius3.GetFloat();
+	const float flLightRadius[MAX_SUN_LIGHT_SHADOW_CASCADE_SIZE] = {cl_csm_light_radius1.GetFloat(), cl_csm_light_radius2.GetFloat(), farRadius, farRadius};
 	for ( int i = 0; i < MAX_SUN_LIGHT_SHADOW_CASCADE_SIZE; ++i )
 	{
 		m_lightState.m_SunLightShaderParams.m_vecCascadeNearFarRadius[i] = Vector4D( m_lightState.m_CascadeFrustums[i].GetCameraNearPlane(), m_lightState.m_CascadeFrustums[i].GetCameraFarPlane(), flLightRadius[i], flLightRadius[i] );

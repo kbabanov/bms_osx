@@ -2662,7 +2662,12 @@ bool KeyValues::WriteAsBinary( CUtlBuffer &buffer )
 		{
 		case TYPE_NONE:
 			{
-				dat->m_pSub->WriteAsBinary( buffer );
+				if(dat->m_pSub) {
+				    dat->m_pSub->WriteAsBinary(buffer);
+				} else {
+				    // an empty section still needs the end-of-peers marker.
+				    buffer.PutUnsignedChar(TYPE_NUMTYPES);
+				}
 				break;
 			}
 		case TYPE_STRING:

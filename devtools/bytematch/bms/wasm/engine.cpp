@@ -53,34 +53,34 @@ extern "C" const char* bms_video_config(void) {
     if(!preset) {
         return nullptr;
     }
-    const int level = !std::strcmp(preset, "low") ? 0 : !std::strcmp(preset, "medium") ? 1 : !std::strcmp(preset, "high") ? 2 : !std::strcmp(preset, "max") ? 3 : -1;
+    const int level = !std::strcmp(preset, "low") ? 0 : !std::strcmp(preset, "medium") ? 1 : !std::strcmp(preset, "high") ? 2 : !std::strcmp(preset, "max") ? 3 : !std::strcmp(preset, "steam") ? 4 : -1;
     if(level < 0) {
         return nullptr;
     }
     static constexpr struct {
         const char* name;
-        int         values[4];
+        int         values[5];
     } settings[] = {
-        {"mat_vsync",                       {0, 0,   0,   0}},
-        {"mat_antialias",                   {0, 0,   0,   0}},
-        {"mat_picmip",                      {2, 1,   0,  -1}},
-        {"mat_forceaniso",                  {1, 4,   8,  16}},
-        {"r_rootlod",                       {2, 1,   0,   0}},
-        {"mat_fxaa_enabled",                {0, 0,   1,   1}},
-        {"mat_hdr_level",                   {2, 2,   3,   3}},
-        {"mat_bumpmap",                     {0, 1,   1,   1}},
-        {"mat_specular",                    {0, 1,   1,   1}},
-        {"r_waterforceexpensive",           {0, 0,   1,   1}},
-        {"r_waterforcereflectentities",     {0, 0,   0,   1}},
-        {"cl_csm_enabled",                  {0, 0,   1,   1}},
-        {"cl_csm_qualitymode",              {0, 1,   2,   4}},
-        {"cl_csm_memoryusage",              {0, 0,   1,   2}},
-        {"nr_lights_quality",               {1, 2,   3,   5}},
-        {"nr_shadow_active",                {0, 0, 666, 666}},
-        {"nr_shadow_quality",               {0, 2,   3,   4}},
-        {"nr_shadow_res",                   {3, 2,   1,   0}},
-        {"nr_shadow_filter_quality",        {0, 0,   1,   2}},
-        {"nr_shadow_max_passes_per_frame",  {1, 4,  16,  24}}
+        {"mat_vsync",                       {0, 0,   0,   0,   0}},
+        {"mat_antialias",                   {0, 0,   0,   0,   0}},
+        {"mat_picmip",                      {2, 1,   0,  -1,  -1}},
+        {"mat_forceaniso",                  {1, 4,   8,  16,  16}},
+        {"r_rootlod",                       {2, 1,   0,   0,   0}},
+        {"mat_fxaa_enabled",                {0, 0,   1,   1,   1}},
+        {"mat_hdr_level",                   {2, 2,   3,   3,   2}},
+        {"mat_bumpmap",                     {0, 1,   1,   1,   1}},
+        {"mat_specular",                    {0, 1,   1,   1,   1}},
+        {"r_waterforceexpensive",           {0, 0,   1,   1,   1}},
+        {"r_waterforcereflectentities",     {0, 0,   0,   1,   1}},
+        {"cl_csm_enabled",                  {0, 0,   1,   1,   1}},
+        {"cl_csm_qualitymode",              {0, 1,   2,   4,   2}},
+        {"cl_csm_memoryusage",              {0, 0,   1,   2,   2}},
+        {"nr_lights_quality",               {1, 2,   3,   5,   3}},
+        {"nr_shadow_active",                {0, 0, 666, 666, 666}},
+        {"nr_shadow_quality",               {0, 2,   3,   4,   4}},
+        {"nr_shadow_res",                   {3, 2,   1,   0,   0}},
+        {"nr_shadow_filter_quality",        {0, 0,   1,   2,   2}},
+        {"nr_shadow_max_passes_per_frame",  {1, 4,  16,  24,  30}}
     };
     static char commands[768] = {};
     size_t      used          = {};
@@ -90,6 +90,13 @@ extern "C" const char* bms_video_config(void) {
             return nullptr;
         }
         used += size_t(written);
+    }
+    if(level == 4) {
+        constexpr char effects[] = "fov_desired 90\nmat_trilinear 1\nmat_motion_blur_enabled 1\nmat_colorcorrection 1\nbms_lf_enabled 1\nmat_chromatic_damage_enable 1\nmat_geiger_noise_enable 1\n";
+        if(sizeof(effects) > sizeof(commands) - used) {
+            return nullptr;
+        }
+        std::memcpy(commands + used, effects, sizeof(effects));
     }
     return commands;
 }

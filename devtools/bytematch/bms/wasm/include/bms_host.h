@@ -12,7 +12,7 @@ extern "C" {
 
 enum BmsEvent {
     BMS_BOOT, BMS_PARTICLES_SERVER, BMS_PARTICLES_CLIENT, BMS_MENU, BMS_LEVEL_START, BMS_LEVEL_PROGRESS,
-    BMS_LEVEL_READY, BMS_FRAME, BMS_RENDER, BMS_AUDIO
+    BMS_LEVEL_READY, BMS_FRAME, BMS_RENDER, BMS_AUDIO, BMS_SHADERS
 };
 
 void            bms_host_event(unsigned event, unsigned value);
@@ -23,8 +23,9 @@ static inline void bms_video_size(int* width, int* height) {
     const char* mode = getenv("BMS_HEIGHT");
     const bool  low  = mode && !strcmp(mode, "480");
     const bool  mid  = mode && !strcmp(mode, "720");
-    *width  = low ? 854 : mid ? 1280 : 1920;
-    *height = low ? 480 : mid ? 720  : 1080;
+    const bool  qhd  = mode && !strcmp(mode, "1440");
+    *width  = low ? 854 : mid ? 1280 : qhd ? 2560 : 1920;
+    *height = low ? 480 : mid ? 720  : qhd ? 1440 : 1080;
 }
 
 #ifdef __cplusplus
