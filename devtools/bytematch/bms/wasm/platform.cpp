@@ -10,6 +10,9 @@
 #endif
 #include "bms_host.h"
 
+float bms_prop_range      = {};
+bool  bms_simple_lighting = {};
+
 extern "C" __attribute__((weak)) void bms_host_event(unsigned, unsigned) {}
 
 // only immutable relative offsets and ordinals may cross the client/server boundary.

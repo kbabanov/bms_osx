@@ -3779,7 +3779,9 @@ Host_Frame
 void Host_RunFrame( float time )
 {
 #ifdef __wasi__
-    bms_host_event(BMS_FRAME, !scr_drawloading && cl.IsActive());
+    const bool playing = !scr_drawloading && cl.IsActive();
+    bms_host_event(BMS_FRAME, playing);
+    bms_video_frame(playing && !cl.IsPaused() ? time : 0.0f, playing);
 #endif
 	static  double	timetotal = 0;
 	static  int		timecount = 0;

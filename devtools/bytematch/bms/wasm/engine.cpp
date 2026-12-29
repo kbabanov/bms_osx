@@ -9,7 +9,9 @@
 #include "tier1/fmtstr.h"
 #include "tier1/utlbuffer.h"
 #include "eiface.h"
+#include "icvar.h"
 #include "materialsystem/imaterialsystemhardwareconfig.h"
+#include "tier1/convar.h"
 #include "tier1/interface.h"
 #include "tier2/tier2.h"
 
@@ -48,7 +50,7 @@ EXPOSE_SINGLE_INTERFACE(LocalStats, IUploadGameStats, INTERFACEVERSION_UPLOADGAM
 
 // apply an optional launch preset after reading the normal Source config.
 // the host cannot provide arbitrary commands through the environment.
-extern "C" const char* bms_video_config(void) {
+extern "C" const char* bms_video_config(void)                       {
     const char* preset = std::getenv("BMS_QUALITY");
     if(!preset) {
         return nullptr;
@@ -99,6 +101,88 @@ extern "C" const char* bms_video_config(void) {
         std::memcpy(commands + used, effects, sizeof(effects));
     }
     return commands;
+}
+
+extern "C" void        bms_video_frame(float seconds, bool inLevel) {
+    static const bool automatic = std::getenv("BMS_AUTO_QUALITY") != nullptr;
+    if(!automatic) {
+        return;
+    }
+
+    // average actual frame intervals. Limit the impact of a single upload or autosave.
+    constexpr float    target          = 60.0f;
+    constexpr float    ranges[]        = {0, 30, 16, 9, 6};
+    constexpr unsigned forwardLighting = 3;
+    constexpr unsigned lowest          = sizeof(ranges) / sizeof(*ranges) - 1;
+
+    static float       elapsed = {};
+    static unsigned    frames  = {};
+    static unsigned    level   = {};
+    static unsigned    slow    = {};
+    static unsigned    fast    = {};
+    unsigned           next    = level;
+    if(!inLevel || seconds <= 0 || seconds > 0.25f) {
+        elapsed = 0;
+        frames  = 0;
+        slow    = 0;
+        fast    = 0;
+        if(inLevel || !level) {
+            return;
+        }
+        next = 0;
+    } else {
+        ++frames;
+        elapsed += seconds < 0.05f ? seconds : 0.05f;
+        if(elapsed < 0.5f) {
+            return;
+        }
+        const float fps = frames / elapsed;
+        elapsed = 0;
+        frames  = 0;
+        slow    = fps < target - 0.5f ? slow + 1 : 0;
+        fast    = fps > target + 8.0f ? fast + 1 : 0;
+        // react quickly to a large drop, but wait for sustained headroom before restoring detail.
+        if(level < lowest && (slow >= 2 || fps < target * 0.75f)) {
+            next = level + (level + 1 < lowest && fps < target * 0.65f ? 2 : 1);
+        } else if(level && fast >= 16) {
+            next = level - 1;
+        } else {
+            return;
+        }
+    }
+
+    // only change inexpensive, non-archived controls. Reloading textures or shadow
+    // targets here would block the frame that is already over budget.
+    static struct {
+        const char* name  = {};
+        int         limit = {};
+        int         saved = {};
+    } options[] = {
+        {"cl_csm_shadows",                  0},
+        {"nr_shadow_max_passes_per_frame",  2},
+        {"r_shadowmaxrendered",             8},
+        {"r_waterforceexpensive",           0},
+        {"r_waterforcereflectentities",     0},
+        {"cl_detaildist",                 600},
+        {"cl_detailfade",                 200}
+    };
+    if(!level || !next) {
+        for(auto& option : options) {
+            if(auto* var = g_pCVar->FindVar(option.name)) {
+                if(!level) {
+                    option.saved = var->GetInt();
+                }
+                if(option.saved > option.limit && (!level || var->GetInt() == option.limit)) {
+                    var->SetValue(next ? option.limit : option.saved);
+                }
+            }
+        }
+    }
+    slow                = 0;
+    fast                = 0;
+    level               = next;
+    bms_prop_range      = ranges[level];
+    bms_simple_lighting = level >= forwardLighting;
 }
 
 // the current VPKs provide chapter metadata for the newer frontend in JSON.

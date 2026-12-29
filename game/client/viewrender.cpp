@@ -14,6 +14,9 @@
 #include "clientsideeffects.h"
 #include "particlemgr.h"
 #include "viewrender.h"
+#ifdef __wasi__
+#include <bms_host.h>
+#endif
 #include "iclientmode.h"
 #include "voice_status.h"
 #include "glow_overlay.h"
@@ -2282,6 +2285,19 @@ const char *COM_GetModDirectory();
 // This renders the entire 3D view.
 void CViewRender::RenderView( const CViewSetup &view, int nClearFlags, int whatToDraw )
 {
+#ifdef __wasi__
+    // use the engine's forward path under sustained load. Keep the light buffer
+    // available for the player's flashlight and respect a manually disabled buffer.
+    static bool simplified = false;
+    if(bms_simple_lighting || simplified) {
+        const auto* player = C_BasePlayer::GetLocalPlayer();
+        const bool  use    = bms_simple_lighting && player && !player->IsEffectActive(EF_DIMLIGHT) && !g_NewRenderer.m_SpotLight1068.m_bActive;
+        if(use != simplified && (simplified || !r_gbuffer_disable.GetBool())) {
+            r_gbuffer_disable.SetValue(use ? 1 : 0);
+            simplified = use;
+        }
+    }
+#endif
 	m_UnderWaterOverlayMaterial.Shutdown();					// underwater view will set
 
 	m_CurrentView = view;

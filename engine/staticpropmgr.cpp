@@ -11,6 +11,9 @@
 
 
 #include "staticpropmgr.h"
+#ifdef __wasi__
+#include <bms_host.h>
+#endif
 #include "convar.h"
 #include "vcollide_parse.h"
 #include "engine/ICollideable.h"
@@ -2249,6 +2252,22 @@ void CStaticPropMgr::ComputePropOpacity( CStaticProp &prop )
 		// But only change the fade if it's more translucent than any other fades we might have
 		unsigned char alpha = modelinfoclient->ComputeLevelScreenFade( prop.GetRenderOrigin(), prop.Radius(), prop.ForcedFadeScale() ); 
 		unsigned char nViewAlpha = modelinfoclient->ComputeViewScreenFade( prop.GetRenderOrigin(), prop.Radius(), prop.ForcedFadeScale() );
+#ifdef __wasi__
+        // keep the map's fade exclusions and the full detail of nearby objects.
+        // large landmarks stay visible farther away than small decorative props.
+        if(bms_prop_range && prop.ForcedFadeScale() > 0 && prop.Radius() < 384.0f) {
+            constexpr float fadeStart = 0.8f;
+            const float     nearLimit = prop.m_nSolidType == SOLID_NONE ? 640.0f : 1280.0f;
+            const float     distance  = MAX(nearLimit, prop.Radius() * bms_prop_range);
+            const float     fraction  = prop.GetRenderOrigin().DistToSqr(m_vecLastViewOrigin) * m_flLastViewFactor * m_flLastViewFactor / (distance * distance);
+            if(fraction > fadeStart) {
+                const int opacity = fraction >= 1.0f ? 0 : int((1.0f - fraction) * (255.0f / (1.0f - fadeStart)));
+                if(opacity < nViewAlpha) {
+                    nViewAlpha = static_cast<unsigned char>(opacity);
+                }
+            }
+        }
+#endif
 		if ( nViewAlpha < alpha )
 		{
 			alpha = nViewAlpha;

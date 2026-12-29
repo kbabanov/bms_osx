@@ -17,7 +17,12 @@ enum BmsEvent {
 
 void            bms_host_event(unsigned event, unsigned value);
 const char*     bms_video_config(void);
+void            bms_video_frame(float seconds, bool inLevel);
 const unsigned* bms_layout(const void* data, unsigned size, bool particles, unsigned* count);
+
+// the engine and client share these settings only inside the current WASI instance.
+extern float bms_prop_range;
+extern bool  bms_simple_lighting;
 
 static inline void bms_video_size(int* width, int* height) {
     const char* mode = getenv("BMS_HEIGHT");
