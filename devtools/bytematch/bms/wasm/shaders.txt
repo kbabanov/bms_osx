@@ -95,7 +95,11 @@ gbeye_refract_vs30 gbeye_refract_ps30 1280 30 75 17
 gbeye_refract_vs30 gbeye_refract_ps30 1280 30 107 18
 gbeye_refract_vs30 gbeye_refract_ps30 1280 30 139 19
 gbeyes_refract_gbuffer_vs30 gbeyes_refract_gbuffer_ps30 0 0 3 0
+gblight_vs30 gblight_ps30_togl 0 1728 0 49
+gblight_vs30 gblight_ps30_togl 0 2304 0 49
 gblight_vs30 gblight_ps30_togl 0 5760 0 58
+gblight_vs30 gblight_ps30_togl 1 8640 0 49
+gblight_vs30 gblight_ps30_togl 1 9216 0 49
 gbprop_gbuffer_vs30 gbprop_gbuffer_ps30_togl 16 8 2 0
 gbprop_vs30_togl gbprop_ps30_togl 0 0 1 0
 gbprop_vs30_togl gbprop_ps30_togl 0 0 3 0
