@@ -134,25 +134,11 @@ unsigned int CLZMA::Uncompress( unsigned char *pInput, unsigned char *pOutput )
 		return false;
 	}
 
-	CLzmaDec state;
-
-	LzmaDec_Construct(&state);
-
-	if ( LzmaDec_Allocate(&state, pHeader->properties, LZMA_PROPS_SIZE, &g_Alloc) != SZ_OK )
-	{
-		Assert( false );
-		return 0;
-	}
-
-	// These are in/out variables
-	SizeT outProcessed = pHeader->actualSize;
-	SizeT inProcessed = pHeader->lzmaSize;
-	ELzmaStatus status;
-	SRes result = LzmaDecode( (Byte *)pOutput, &outProcessed, (Byte *)(pInput + sizeof( lzma_header_t ) ),
-	                          &inProcessed, (Byte *)pHeader->properties, LZMA_PROPS_SIZE, LZMA_FINISH_END, &status, &g_Alloc );
-
-
-	LzmaDec_Free(&state, &g_Alloc);
+    // the one-shot decoder uses pOutput as its dictionary.
+    SizeT       outProcessed = pHeader->actualSize;
+    SizeT       inProcessed  = pHeader->lzmaSize;
+    ELzmaStatus status       = {};
+    const SRes  result       = LzmaDecode(pOutput, &outProcessed, pInput + sizeof(lzma_header_t), &inProcessed, pHeader->properties, LZMA_PROPS_SIZE, LZMA_FINISH_END, &status, &g_Alloc);
 
 	if ( result != SZ_OK || pHeader->actualSize != outProcessed )
 	{
@@ -190,6 +176,19 @@ void CLZMAStream::FreeDecoderState()
 
 bool CLZMAStream::CreateDecoderState( const unsigned char *pProperties )
 {
+#ifdef __wasi__
+    // a stream cannot reference more history than its entire uncompressed output.
+    // both WASI and the LZMA property block store the dictionary size little-endian.
+    Byte   properties[LZMA_PROPS_SIZE] = {};
+    UInt32 dictionary                  = {};
+    memcpy(properties, pProperties, sizeof(properties));
+    memcpy(&dictionary, properties + 1, sizeof(dictionary));
+    if(m_nActualSize < dictionary) {
+        dictionary = m_nActualSize;
+        memcpy(properties + 1, &dictionary, sizeof(dictionary));
+    }
+    pProperties = properties;
+#endif
 	CLzmaDec *pDecoderState = new CLzmaDec();
 
 	LzmaDec_Construct( pDecoderState );
